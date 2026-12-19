@@ -96,13 +96,11 @@ double titleLetter(int glyph, double x, double y, double stroke) {
 }
 
 
-RGB render(int shot, int frame, int width, int height, int px, int py) {
+RGB render(int shot, int frame, int total, int width, int height, int px, int py) {
     const double u=(px+.5)/width, v=(py+.5)/height;
-    const double t=frame/24.0;
-    const double local=double(frame-(shot==0?0:shot==1?96:shot==2?168:
-                                      shot==3?216:shot==4?288:336));
-    const double duration=shot==0?96:shot==1?72:shot==2?48:shot==3?72:shot==4?48:24;
-    const double progress=clamp01(local/(duration-1.0));
+    const double t=clamp01(double(frame)/std::max(1,total-1));
+    const double local=double(frame);
+    const double progress=t;
 
 
     const double n0=noise(u*4.7+t*.07,v*5.1-t*.05,frame/3,41);
@@ -157,14 +155,15 @@ RGB render(int shot, int frame, int width, int height, int px, int py) {
         add(c,.16,.22,.19,crest*.10);
         add(c,.58,.63,.48,dust*.22);
     } else if (shot==2) {
-        const double sweep=clamp01(progress);
+        const double sweep=progress;
         const double beamX=.07+.86*sweep;
         const double beamY=.08+.82*sweep;
         const double perpendicular=std::abs((u-beamX)-(v-beamY))*.7071;
         const double beamWidth=.025+.095*sweep;
         const double beam=std::exp(-(perpendicular*perpendicular)/
                                    (beamWidth*beamWidth));
-        const bool hit=(local>=7&&local<=8)||(local>=29&&local<=30);
+        const bool hit=(progress>=.14&&progress<=.20)||
+                       (progress>=.60&&progress<=.66);
         add(c,.05,.19,.22,.11);
         add(c,.25,.48,.43,beam*.44);
         add(c,.90,.91,.78,beam*(hit?.88:.12));
@@ -221,7 +220,7 @@ RGB render(int shot, int frame, int width, int height, int px, int py) {
         add(c,.75,.015,.008,bar*pulse*.85);
         const double strip=std::exp(-std::pow((v-.075)/.015,2.0))
                           *std::exp(-std::pow((u-.5)/.40,4.0));
-        const double flicker=(frame%19<3||frame%19>16)?.18:.78;
+        const double flicker=(std::sin(t*38.0)>-.65)?.78:.18;
         add(c,.78,.61,.34,strip*flicker*.45);
     } else if (shot==4) {
         const double surface=.48-.14*smooth(.08,.86,progress);
@@ -247,7 +246,7 @@ RGB render(int shot, int frame, int width, int height, int px, int py) {
             droplet=std::max(droplet,(active>.18&&std::abs(ry-surface)<.20)
                 ? (1.0-smooth(radius*.55,radius*1.3,d))*sprayZone : 0.0);
         }
-        const bool flash=local>=17&&local<=18;
+        const bool flash=(progress>=.36&&progress<=.42);
         add(c,.32,.42,.37,sprayZone*(flash?.35:.12));
         add(c,.92,.94,.84,droplet*(flash?.94:.48));
         const double ceiling=smooth(.24,.02,std::abs(u-.5))
@@ -295,10 +294,12 @@ bool parseInt(const char* s,int& out) {
 
 
 int main(int argc,char** argv) {
-    if(argc!=6) {
-        std::fprintf(stderr,"Usage: render S01-S06 width height first_frame frame_count\n");
+    if(argc!=7) {
+        std::fprintf(stderr,"Usage: render S01-S06 width height total_frames first_frame frame_count\n");
         return 2;
     }
+
+
     int shot=-1;
     const std::string_view name(argv[1]);
     if(name=="S01") shot=0;
@@ -313,10 +314,10 @@ int main(int argc,char** argv) {
     }
 
 
-    int width,height,first,count;
+    int width,height,total,first,count;
     if(!parseInt(argv[2],width)||!parseInt(argv[3],height)||
-       !parseInt(argv[4],first)||!parseInt(argv[5],count)||
-       width<=0||height<=0||
+       !parseInt(argv[4],total)||!parseInt(argv[5],first)||
+       !parseInt(argv[6],count)||width<=0||height<=0||total<=0||
        std::uint64_t(width)*std::uint64_t(height)>SIZE_MAX/3) {
         std::fprintf(stderr,"Invalid dimensions or frame range\n");
         return 2;
@@ -329,7 +330,7 @@ int main(int argc,char** argv) {
         std::size_t i=0;
         for(int y=0;y<height;++y) {
             for(int x=0;x<width;++x) {
-                const RGB c=render(shot,frame,width,height,x,y);
+                const RGB c=render(shot,frame,total,width,height,x,y);
                 pixels[i++]=static_cast<unsigned char>(std::lround(c.r*255.0));
                 pixels[i++]=static_cast<unsigned char>(std::lround(c.g*255.0));
                 pixels[i++]=static_cast<unsigned char>(std::lround(c.b*255.0));
