@@ -200,7 +200,6 @@ jobs:
 
           LOG="$RUNNER_TEMP/study-run.log"
           ( cd study && bash run.sh ) 2>&1 | tee "$LOG" \
-
             || fail "study/run.sh failed. Its own output is above; the first error there is the cause."
 
           END=$(date +%s.%N)
@@ -268,7 +267,6 @@ jobs:
           trap 'rm -f "$CUT_PATH" "$B64_FILE" "$PRINT_LOG"' EXIT
 
           python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
-
             || fail "film mode needs python 3.11 or newer for the film printer; this runner's python3 is older."
           [ -f skills/code-to-video-cpp/scripts/print_film.py ] \
             || fail "the film printer skills/code-to-video-cpp/scripts/print_film.py does not exist at the pinned commit."
@@ -336,7 +334,6 @@ jobs:
           }
 
           extract_cut "$B64_FILE" \
-
             || fail "mode is 'film' but input 'cut' is empty. Re-dispatch with 'cut' set to the base64 of cut.json."
           base64 -d "$B64_FILE" > "$CUT_PATH" 2>/dev/null \
             || fail "input 'cut' is not valid base64. Encode cut.json with 'base64 -w0 cut.json' and re-dispatch."
