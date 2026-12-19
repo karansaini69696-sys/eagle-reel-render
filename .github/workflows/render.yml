@@ -342,12 +342,51 @@ jobs:
           FRAMES=$(validate_cut "$CUT_PATH") \
             || fail "the cut list was rejected; the shot index and field name are printed above. The cut itself is deliberately not logged."
 
+          # Convert the editorial cut (scenes) into the printer's cut (shots, size).
+          python3 - "$CUT_PATH" "$PWD/cut-film.json" "$PW" <<'PY' || fail "could not convert the cut list for the printer."
+          import json, sys
+          src, dst, width = sys.argv[1], sys.argv[2], int(sys.argv[3])
+          cut = json.load(open(src, encoding="utf-8"))
+          w = width
+          h = max(2, 2 * round(cut["height"] * w / (2 * cut["width"])))
+          shots = [{"id": s["id"], "unit": s["unit"], "shot": s["shot"], "frames": s["frames"]} for s in cut["scenes"]]
+          json.dump({"title": cut["title"], "fps": cut["fps"], "size": [w, h], "shots": shots}, open(dst, "w", encoding="utf-8"))
+          print("cut converted: %d shots, %d frames, %dx%d" % (len(shots), sum(s["frames"] for s in shots), w, h))
+          PY
+
+          # Stage and build every unit the cut uses: the printer runs <unit>/render.
+          if [ -d "$GITHUB_WORKSPACE/units" ]; then
+            cp -R "$GITHUB_WORKSPACE/units/." . || fail "could not stage the repo's units into the upstream tree."
+          fi
+          python3 - "$PWD/cut-film.json" <<'PY' > "$RUNNER_TEMP/units.txt"
+          import json, sys
+          cut = json.load(open(sys.argv[1], encoding="utf-8"))
+          print("\n".join(sorted({s["unit"] for s in cut["shots"]})))
+          PY
+          while read -r UNIT; do
+            [ -n "$UNIT" ] || continue
+            if [ ! -f "$UNIT/render.cpp" ] && [ -f "$GITHUB_WORKSPACE/$UNIT.cpp" ]; then
+              mkdir -p "$UNIT"
+              cp "$GITHUB_WORKSPACE/$UNIT.cpp" "$UNIT/render.cpp" || fail "could not stage $UNIT.cpp into the upstream tree."
+            fi
+            if [ -f "$UNIT/build.sh" ]; then
+              ( cd "$UNIT" && bash build.sh ) || fail "build.sh failed for unit $UNIT."
+            elif [ -f "$UNIT/render.cpp" ]; then
+              clang++ -O3 -std=c++20 -o "$UNIT/render" "$UNIT/render.cpp" \
+                || fail "could not compile $UNIT/render.cpp."
+            else
+              fail "the cut uses unit $UNIT but the repo has no units/$UNIT/render.cpp or $UNIT/build.sh."
+            fi
+            [ -x "$UNIT/render" ] || fail "unit $UNIT produced no executable at $UNIT/render."
+            echo "built unit $UNIT"
+          done < "$RUNNER_TEMP/units.txt"
+
           PW=$((10#$WIDTH))
           touch "$MARK"
 
           START=$(date +%s.%N)
           set +e
-          python3 skills/code-to-video-cpp/scripts/print_film.py --width "$PW" > "$PRINT_LOG" 2>&1
+          python3 skills/code-to-video-cpp/scripts/print_film.py "$PWD/cut-film.json" "$PWD/film-out.mp4" --width "$PW" > "$PRINT_LOG" 2>&1
           RC=$?
 
           set -e
