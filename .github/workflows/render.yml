@@ -61,6 +61,450 @@ jobs:
       DEBIAN_FRONTEND: noninteractive
     steps:
       - name: Checkout this repository
+        uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+
+      - name: Validate inputs
+        run: |
+          fail() { echo "::error title=Invalid input::$1"; exit 1; }
+
+          # The cut is read from the dispatch event file, never from a workflow
+          # expression, so it cannot appear in a printed script or env block.
+          cut_present() {
+            python3 - <<'PY'
+          import json, os, sys
+          with open(os.environ["GITHUB_EVENT_PATH"], "r", encoding="utf-8") as fh:
+              event = json.load(fh)
+          value = (event.get("inputs") or {}).get("cut") or ""
+          sys.exit(0 if value.strip() else 1)
+          PY
+          }
+
+
+          [[ "$JOB" =~ ^[A-Za-z0-9_-]{1,40}$ ]] \
+            || fail "input 'job' must be 1-40 characters from A-Z a-z 0-9 _ - only. Re-dispatch with a valid job id."
+
+          case "$MODE" in
+            study|film) ;;
+            *) fail "input 'mode' must be exactly 'study' or 'film'. Re-dispatch with one of those two values." ;;
+          esac
+
+          if [ "$MODE" = "study" ]; then
+            [[ "$RECIPE" =~ ^[0-9]{1,5}$ ]] \
+              || fail "input 'recipe' must be digits only (for example 503). Re-dispatch with a recipe number."
+          fi
+
+          if [ "$MODE" = "film" ]; then
+            [[ "$WIDTH" =~ ^[0-9]{1,5}$ ]] \
+              || fail "input 'width' must be digits only. Re-dispatch with an even integer such as 1280."
+
+            W=$((10#$WIDTH))
+            if [ "$W" -lt 2 ] || [ $((W % 2)) -ne 0 ]; then
+              fail "input 'width' must be an even integer of at least 2. Re-dispatch with an even width."
+            fi
+            cut_present \
+              || fail "mode is 'film' but input 'cut' is empty. Re-dispatch with 'cut' set to the base64 of cut.json."
+          fi
+
+          echo "INPUTS_OK=1" >> "$GITHUB_ENV"
+          echo "Inputs valid: job=$JOB mode=$MODE"
+
+      - name: Install toolchain
+        run: |
+          fail() { echo "::error title=Toolchain::$1"; exit 1; }
+
+          sudo apt-get update -y -qq \
+            || fail "apt-get update failed on the runner. This is usually a transient mirror problem; re-run the job."
+          sudo apt-get install -y -qq clang ffmpeg python3 \
+            || fail "apt-get could not install clang, ffmpeg and python3. Re-run the job; if it repeats, the runner image changed."
+
+          CLANG_V=$(clang++ --version 2>&1) \
+            || fail "'clang++ --version' did not answer. clang is not usable on this runner."
+          FFMPEG_V=$(ffmpeg -version 2>&1) \
+            || fail "'ffmpeg -version' did not answer. ffmpeg is not usable on this runner."
+          FFPROBE_V=$(ffprobe -version 2>&1) \
+            || fail "'ffprobe -version' did not answer. ffprobe is not usable on this runner."
+          PYTHON_V=$(python3 --version 2>&1) \
+            || fail "'python3 --version' did not answer. python3 is not usable on this runner."
+
+          ENCODERS=$(ffmpeg -hide_banner -encoders 2>&1) || true
+          [[ "$ENCODERS" == *libx264* ]] \
+            || fail "this ffmpeg build has no libx264 encoder, which the renderer needs."
+
+
+          python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' \
+            || fail "python3 is older than 3.9, which the upstream scripts need."
+
+          printf '#include <span>\n#include <vector>\nint main() { std::vector<int> v{1}; std::span<int> s(v); return s.size() == 1 ? 0 : 1; }\n' > "$RUNNER_TEMP/cxx20.cpp"
+          clang++ -std=c++20 -o "$RUNNER_TEMP/cxx20" "$RUNNER_TEMP/cxx20.cpp" \
+            || fail "clang++ cannot compile a trivial C++20 program, so the upstream renderer cannot build here."
+
+          {
+            echo "### Toolchain"
+            echo
+            echo '```'
+            echo "${CLANG_V%%$'\n'*}"
+            echo "${FFMPEG_V%%$'\n'*}"
+            echo "${FFPROBE_V%%$'\n'*}"
+            echo "$PYTHON_V"
+
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "${CLANG_V%%$'\n'*}"
+          echo "${FFMPEG_V%%$'\n'*}"
+          echo "${FFPROBE_V%%$'\n'*}"
+          echo "$PYTHON_V"
+
+      - name: Clone upstream at the pinned commit
+        run: |
+          fail() { echo "::error title=Upstream::$1"; exit 1; }
+
+          ok=0
+          for attempt in 1 2 3; do
+            rm -rf upstream
+            if git clone --quiet "$UPSTREAM_URL" upstream; then ok=1; break; fi
+            echo "clone attempt $attempt failed"
+
+            sleep 5
+          done
+          [ "$ok" = "1" ] \
+            || fail "could not clone $UPSTREAM_URL after 3 attempts. Check that the repository still exists and is public, then re-run."
+
+          git -c advice.detachedHead=false -C upstream checkout --quiet "$UPSTREAM_COMMIT" \
+            || fail "commit $UPSTREAM_COMMIT is not in the upstream repository (rewritten or deleted history). Choose a new pin and update UPSTREAM_COMMIT in this workflow."
+
+          HEAD_NOW=$(git -C upstream rev-parse HEAD)
+          [ "$HEAD_NOW" = "$UPSTREAM_COMMIT" ] \
+            || fail "upstream HEAD is $HEAD_NOW, expected $UPSTREAM_COMMIT. Refusing to render from an unpinned tree."
+
+          echo "Upstream pinned at $HEAD_NOW"
+          printf 'Upstream: petergpt/cpp-3d-styles at `%s`\n\n' "$HEAD_NOW" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Study mode - extract and render
+
+        if: inputs.mode == 'study'
+        run: |
+          fail() { echo "::error title=Study render::$1"; exit 1; }
+
+          cd upstream
+          FRAMES=144
+
+          START=$(date +%s.%N)
+
+          python3 styles.py extract "$RECIPE" ./study \
+            || fail "styles.py extract failed for recipe $RECIPE. Check that this recipe number exists in the upstream set; the extractor's own message is above."
+          [ -d study ] || fail "the extractor reported success but ./study was not created."
+          [ -f study/run.sh ] || fail "./study has no run.sh, so there is nothing to render."
+
+          LOG="$RUNNER_TEMP/study-run.log"
+          ( cd study && bash run.sh ) 2>&1 | tee "$LOG" \
+
+            || fail "study/run.sh failed. Its own output is above; the first error there is the cause."
+
+          END=$(date +%s.%N)
+
+          MP4="study/transfer.mp4"
+          if [ ! -s "$MP4" ]; then
+            LAST=$(tail -n 1 "$LOG")
+            LAST=${LAST%$'\r'}
+            case "$LAST" in
+              /*) CAND="$LAST" ;;
+              *)  CAND="study/$LAST" ;;
+            esac
+            if [ -n "$LAST" ] && [ -s "$CAND" ]; then
+              MP4="$CAND"
+            else
+              fail "run.sh finished but study/transfer.mp4 is missing or empty, and the path on its last output line is not a non-empty file either. No MP4 was produced."
+
+            fi
+          fi
+
+          PROBE=$(ffprobe -v error -count_frames -select_streams v:0 \
+            -show_entries stream=codec_name,pix_fmt,width,height,nb_read_frames \
+            -of default=noprint_wrappers=1 "$MP4") \
+            || fail "ffprobe could not read the produced file, so it is not a valid video."
+          pv() { sed -n "s/^$1=//p" <<<"$PROBE"; }
+          READ_FRAMES=$(pv nb_read_frames)
+          echo "Read back: codec=$(pv codec_name) pix_fmt=$(pv pix_fmt) size=$(pv width)x$(pv height) frames=$READ_FRAMES"
+          if [ "$READ_FRAMES" != "$FRAMES" ]; then
+            echo "::warning title=Frame count::expected $FRAMES frames but ffprobe counted ${READ_FRAMES:-unknown}. per_frame below uses $FRAMES."
+          fi
+
+          read -r WALL PERFRAME < <(LC_ALL=C awk -v s="$START" -v e="$END" -v f="$FRAMES" \
+            'BEGIN { w = e - s; printf "%.2f %.3f\n", w, w / f }')
+
+          LINE="TIMING mode=study recipe=$RECIPE frames=$FRAMES seconds=$WALL per_frame=$PERFRAME"
+          echo "$LINE"
+          printf '%s\n\n' "$LINE" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "R_FRAMES=$FRAMES"
+            echo "R_SECONDS=$WALL"
+            echo "R_PER_FRAME=$PERFRAME"
+          } >> "$GITHUB_ENV"
+
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp "$MP4" "$GITHUB_WORKSPACE/$OUT_FILE" \
+            || fail "could not copy the finished MP4 to the upload location."
+          [ -s "$GITHUB_WORKSPACE/$OUT_FILE" ] || fail "the staged MP4 is empty."
+
+      # FILM MODE IS UNPROVEN. The location the printer reads cut.json from and
+      # the way the output MP4 is found were not verified against the upstream.
+
+      # Adjust CUT_PATH and the output discovery after the first measured film run.
+      - name: Film mode - print the cut list (unproven)
+        if: inputs.mode == 'film'
+        run: |
+          fail() { echo "::error title=Film render::$1"; exit 1; }
+
+          umask 077
+          cd upstream
+
+          CUT_PATH="$PWD/cut.json"   # UNPROVEN: assumed location for the printer
+          B64_FILE="$RUNNER_TEMP/cut.b64"
+          PRINT_LOG="$RUNNER_TEMP/print_film.log"
+          MARK="$RUNNER_TEMP/film.mark"
+          trap 'rm -f "$CUT_PATH" "$B64_FILE" "$PRINT_LOG"' EXIT
+
+          python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+
+            || fail "film mode needs python 3.11 or newer for the film printer; this runner's python3 is older."
+          [ -f skills/code-to-video-cpp/scripts/print_film.py ] \
+            || fail "the film printer skills/code-to-video-cpp/scripts/print_film.py does not exist at the pinned commit."
+
+          # Read the base64 cut from the dispatch event file into a private file.
+          extract_cut() {
+            python3 - "$1" <<'PY'
+          import json, os, sys
+          with open(os.environ["GITHUB_EVENT_PATH"], "r", encoding="utf-8") as fh:
+              event = json.load(fh)
+          value = (event.get("inputs") or {}).get("cut") or ""
+          value = "".join(value.split())
+          if not value:
+              sys.exit(3)
+          with open(sys.argv[1], "w", encoding="utf-8") as out:
+              out.write(value)
+
+          PY
+          }
+
+          # Structural check. Messages name a shot index and a field only, never a value.
+          validate_cut() {
+            python3 - "$1" <<'PY'
+          import json, sys
+
+          def reject(shot, field, reason):
+              sys.stderr.write("cut_rejected: shot %s, field %s, %s\n" % (shot, field, reason))
+              sys.exit(2)
+
+          def is_int(v):
+              return isinstance(v, int) and not isinstance(v, bool)
+
+          try:
+
+              with open(sys.argv[1], "r", encoding="utf-8") as fh:
+                  cut = json.load(fh)
+          except (ValueError, OSError):
+              reject("-", "document", "not valid UTF-8 JSON")
+          if not isinstance(cut, dict):
+              reject("-", "document", "top level must be an object")
+          if not isinstance(cut.get("title"), str):
+              reject("-", "title", "must be a string")
+          for key in ("fps", "width", "height"):
+              v = cut.get(key)
+              if not is_int(v) or v <= 0:
+                  reject("-", key, "must be a positive integer")
+          scenes = cut.get("scenes")
+          if not isinstance(scenes, list) or not scenes:
+              reject("-", "scenes", "must be a non-empty list")
+          total = 0
+
+          for i, sc in enumerate(scenes):
+              if not isinstance(sc, dict):
+                  reject(i, "scene", "must be an object")
+              for key in ("id", "unit", "shot", "note"):
+                  if not isinstance(sc.get(key), str):
+                      reject(i, key, "must be a string")
+              if not sc["id"]:
+                  reject(i, "id", "must not be empty")
+              if not is_int(sc.get("frames")) or sc["frames"] <= 0:
+                  reject(i, "frames", "must be a positive integer")
+              total += sc["frames"]
+          print(total)
+          PY
+          }
+
+          extract_cut "$B64_FILE" \
+
+            || fail "mode is 'film' but input 'cut' is empty. Re-dispatch with 'cut' set to the base64 of cut.json."
+          base64 -d "$B64_FILE" > "$CUT_PATH" 2>/dev/null \
+            || fail "input 'cut' is not valid base64. Encode cut.json with 'base64 -w0 cut.json' and re-dispatch."
+          rm -f "$B64_FILE"
+          [ -s "$CUT_PATH" ] || fail "input 'cut' decoded to an empty file."
+
+          FRAMES=$(validate_cut "$CUT_PATH") \
+            || fail "the cut list was rejected; the shot index and field name are printed above. The cut itself is deliberately not logged."
+
+          PW=$((10#$WIDTH))
+          touch "$MARK"
+
+          START=$(date +%s.%N)
+          set +e
+          python3 skills/code-to-video-cpp/scripts/print_film.py --width "$PW" > "$PRINT_LOG" 2>&1
+          RC=$?
+
+          set -e
+          END=$(date +%s.%N)
+
+          if [ "$RC" -ne 0 ]; then
+            fail "the film printer exited with code $RC. Its output is withheld because it can contain shot-list text. To see the cause, run the same cut locally against upstream commit $UPSTREAM_COMMIT."
+          fi
+
+          mapfile -d '' -t FOUND < <(find . -type f -name '*.mp4' -newer "$MARK" -size +0c -print0)
+          [ "${#FOUND[@]}" -eq 1 ] \
+            || fail "the printer exited 0 but ${#FOUND[@]} new non-empty MP4 files were found; expected exactly 1. The output discovery in this step is unproven and needs adjusting."
+          MP4="${FOUND[0]}"
+
+          PROBE=$(ffprobe -v error -count_frames -select_streams v:0 \
+            -show_entries stream=codec_name,pix_fmt,width,height,nb_read_frames \
+            -of default=noprint_wrappers=1 "$MP4") \
+            || fail "ffprobe could not read the produced file, so it is not a valid video."
+
+          pv() { sed -n "s/^$1=//p" <<<"$PROBE"; }
+          READ_FRAMES=$(pv nb_read_frames)
+          echo "Read back: codec=$(pv codec_name) pix_fmt=$(pv pix_fmt) size=$(pv width)x$(pv height) frames=$READ_FRAMES"
+          [ "$(pv codec_name)" = "h264" ] || fail "the produced video is not h264."
+          [ "$(pv pix_fmt)" = "yuv420p" ] || fail "the produced video is not yuv420p."
+          [ "$READ_FRAMES" = "$FRAMES" ] \
+            || fail "the produced video has ${READ_FRAMES:-an unknown number of} frames but the cut list totals $FRAMES."
+
+          read -r WALL PERFRAME < <(LC_ALL=C awk -v s="$START" -v e="$END" -v f="$FRAMES" \
+            'BEGIN { w = e - s; printf "%.2f %.3f\n", w, w / f }')
+          LINE="TIMING mode=film recipe=none frames=$FRAMES seconds=$WALL per_frame=$PERFRAME"
+          echo "$LINE"
+          printf '%s\n\n' "$LINE" >> "$GITHUB_STEP_SUMMARY"
+          {
+            echo "R_FRAMES=$FRAMES"
+            echo "R_SECONDS=$WALL"
+
+            echo "R_PER_FRAME=$PERFRAME"
+          } >> "$GITHUB_ENV"
+
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp "$MP4" "$GITHUB_WORKSPACE/$OUT_FILE" \
+            || fail "could not copy the finished MP4 to the upload location."
+          [ -s "$GITHUB_WORKSPACE/$OUT_FILE" ] || fail "the staged MP4 is empty."
+
+      - name: Upload the finished MP4 only
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: reel-${{ inputs.job }}
+          path: ${{ env.OUT_FILE }}
+          retention-days: 1
+          if-no-files-found: error
+
+          compression-level: 0
+
+      - name: Write run summary
+        if: always()
+        env:
+          JOB_STATUS: ${{ job.status }}
+          UPLOAD_OUTCOME: ${{ steps.upload.outcome }}
+        run: |
+          NA="not measured"
+          if [ "${INPUTS_OK:-0}" = "1" ]; then
+            S_MODE="$MODE"
+            S_ARTIFACT="reel-$JOB (upload: ${UPLOAD_OUTCOME:-skipped})"
+            if [ "$MODE" = "study" ]; then S_RECIPE="$RECIPE"; else S_RECIPE="n/a (film mode)"; fi
+          else
+            S_MODE="inputs did not validate"
+            S_ARTIFACT="none"
+
+            S_RECIPE="n/a"
+          fi
+          CORES=$(nproc)
+          RAM=$(awk '/^MemTotal:/ { printf "%.1f GiB", $2 / 1048576 }' /proc/meminfo)
+
+          {
+            echo "### Render summary"
+            echo
+            echo "| item | value |"
+            echo "| --- | --- |"
+            echo "| job status | ${JOB_STATUS:-unknown} |"
+            echo "| mode | $S_MODE |"
+            echo "| recipe | $S_RECIPE |"
+            echo "| frames | ${R_FRAMES:-$NA} |"
+            echo "| seconds | ${R_SECONDS:-$NA} |"
+            echo "| seconds per frame | ${R_PER_FRAME:-$NA} |"
+
+            echo "| artifact | $S_ARTIFACT |"
+            echo "| runner vCPUs | $CORES |"
+            echo "| runner RAM | $RAM |"
+          } >> "$GITHUB_STEP_SUMMARY"name: render
+
+run-name: reel ${{ inputs.job }}
+
+# workflow_dispatch ONLY. No push, no pull_request, no schedule: a scheduled
+# workflow is auto-disabled after 60 days of repository inactivity.
+on:
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "Opaque job id, 1-40 characters from A-Z a-z 0-9 _ -"
+        required: true
+        type: string
+      mode:
+        description: "study or film"
+        required: true
+
+        type: string
+      recipe:
+        description: "Study mode: recipe number, digits only"
+        required: false
+        type: string
+        default: '503'
+      cut:
+        description: "Film mode: base64 of cut.json (never committed, never logged)"
+        required: false
+        type: string
+        default: ''
+      width:
+        description: "Film mode: output width, even integer"
+        required: false
+        type: string
+        default: '1280'
+
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reel-${{ inputs.job }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    env:
+      JOB: ${{ inputs.job }}
+      MODE: ${{ inputs.mode }}
+      RECIPE: ${{ inputs.recipe }}
+      WIDTH: ${{ inputs.width }}
+      UPSTREAM_URL: https://github.com/petergpt/cpp-3d-styles.git
+      UPSTREAM_COMMIT: 839fc738a85513fc7bd14fb36076029e3d6ac89f
+      OUT_FILE: out/reel-${{ inputs.job }}.mp4
+      GIT_TERMINAL_PROMPT: '0'
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Checkout this repository
         uses: actions/checkout@v4
         with:
           persist-credentials: false
