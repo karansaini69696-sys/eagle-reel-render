@@ -7,11 +7,17 @@
 #include <vector>
 
 
+
+
 namespace {
 struct RGB { double r, g, b; };
 
 
+
+
 double clamp01(double x) { return std::clamp(x, 0.0, 1.0); }
+
+
 
 
 double smooth(double a, double b, double x) {
@@ -19,6 +25,8 @@ double smooth(double a, double b, double x) {
     const double q = clamp01((x - a) / (b - a));
     return q * q * (3.0 - 2.0 * q);
 }
+
+
 
 
 double hash(int x, int y, int frame, int seed) {
@@ -35,6 +43,8 @@ double hash(int x, int y, int frame, int seed) {
 }
 
 
+
+
 double noise(double x, double y, int frame, int seed) {
     const int ix = int(std::floor(x)), iy = int(std::floor(y));
     const double fx = x - ix, fy = y - iy;
@@ -48,6 +58,8 @@ double noise(double x, double y, int frame, int seed) {
 }
 
 
+
+
 double capsule(double x, double y, double ax, double ay, double bx, double by,
                double radius) {
     const double vx = bx-ax, vy = by-ay;
@@ -57,15 +69,21 @@ double capsule(double x, double y, double ax, double ay, double bx, double by,
 }
 
 
+
+
 void add(RGB& c, double r, double g, double b, double amount) {
     c.r += r*amount; c.g += g*amount; c.b += b*amount;
 }
+
+
 
 
 double segment(double x, double y, double ax, double ay,
                double bx, double by, double radius) {
     return capsule(x,y,ax,ay,bx,by,radius);
 }
+
+
 
 
 double titleLetter(int glyph, double x, double y, double stroke) {
@@ -96,6 +114,8 @@ double titleLetter(int glyph, double x, double y, double stroke) {
 }
 
 
+
+
 RGB render(int shot, int frame, int total, int width, int height, int px, int py) {
     const double u=(px+.5)/width, v=(py+.5)/height;
     const double t=clamp01(double(frame)/std::max(1,total-1));
@@ -103,13 +123,19 @@ RGB render(int shot, int frame, int total, int width, int height, int px, int py
     const double progress=t;
 
 
+
+
     const double n0=noise(u*4.7+t*.07,v*5.1-t*.05,frame/3,41);
     const double n1=noise(u*21.0-t*.11,v*19.0+t*.09,frame/2,59);
     const double n2=noise(u*53.0+t*.17,v*49.0-t*.13,frame,73);
 
 
+
+
     // Deliberately raised base exposure; texture and scene lights add on top.
     RGB c{.105+.017*n0,.135+.020*n0,.125+.018*n0};
+
+
 
 
     const double phase=2.0*3.14159265358979323846*
@@ -120,6 +146,8 @@ RGB render(int shot, int frame, int total, int width, int height, int px, int py
     const double fineCrest=smooth(.76,1.18,
         std::sin(u*61.0+v*39.0+t*.75+n1*1.8));
     const double dust=smooth(.9978,.9998,hash(px/2,py/2,frame/5,107));
+
+
 
 
     if (shot==0) {
@@ -210,6 +238,8 @@ RGB render(int shot, int frame, int total, int width, int height, int px, int py
         add(c,.40,.49,.37,digits*.26);
 
 
+
+
         const double sheet=noise(u*31+t*.13,v*59-t*.11,frame/2,127);
         const double streak=smooth(.76,.98,
             .5+.5*std::sin(u*112.0+sheet*5.0+t*.8));
@@ -224,35 +254,76 @@ RGB render(int shot, int frame, int total, int width, int height, int px, int py
         add(c,.78,.61,.34,strip*flicker*.45);
     } else if (shot==4) {
         const double surface=.48-.14*smooth(.08,.86,progress);
-        const double headY=surface-.035;
-        const double head=1.0-smooth(.88,1.12,
-            (u-.50)*(u-.50)/(.16*.16)+(v-headY)*(v-headY)/(.13*.13));
+        const double headX=.39;
+        const double headY=surface-.055;
+        const double dx=(u-headX)/.055;
+        const double dy=(v-headY)/.105;
+        const double head=1.0-smooth(.88,1.12,dx*dx+dy*dy);
+
+
+        // The crown stays dark, with a narrow strobe rim along its wet edge.
+        const double crown=1.0-smooth(.88,1.12,
+            std::pow((u-headX)/.051,2.0)+std::pow((v-(headY-.028))/.054,2.0));
+        const double crownRim=std::exp(-std::pow(
+            (std::sqrt(std::pow((u-headX)/.054,2.0)+
+                       std::pow((v-(headY-.028))/.057,2.0))-1.0)/.075,2.0));
         const double shoulder=1.0-smooth(.88,1.12,
-            (u-.51)*(u-.51)/(.29*.29)+(v-(surface+.17))*(v-(surface+.17))/(.11*.11));
-        add(c,.012,.026,.023,head*.86);
-        add(c,.018,.035,.031,shoulder*.72);
-        const double sprayZone=std::exp(-std::pow((v-surface)/.13,2.0));
-        // Fixed grid of independently positioned droplets; each is bright and
-        // subpixel-sized at 1024x576, and remains deterministic for each frame.
-        double droplet=0.0;
-        const int gx=int(u*43), gy=int(v*29);
+            std::pow((u-.47)/.105,2.0)+
+            std::pow((v-(surface+.12))/.065,2.0));
+
+
+        add(c,.008,.017,.016,head*.90);
+        add(c,.006,.012,.012,crown*.72);
+        add(c,.012,.023,.022,shoulder*.78);
+
+
+        // A broken ring of raised, disturbed water hugs the head at the surface.
+        const double ringX=(u-headX)/.084;
+        const double ringY=(v-(surface-.005))/.039;
+        const double ringR=std::sqrt(ringX*ringX+ringY*ringY);
+        const double ringBreak=clamp01(.55+.45*std::sin(
+            std::atan2(ringY,ringX)*9.0+1.2*n1));
+        const double waterRing=std::exp(-std::pow((ringR-1.0)/.19,2.0))
+                              *ringBreak;
+        const double raisedLip=std::exp(-std::pow((ringR-.83)/.11,2.0))
+                              *ringBreak;
+        add(c,.035,.085,.078,waterRing*.55);
+        add(c,.13,.20,.17,raisedLip*.42);
+
+
+        // Sodium haze holds across the shot; one brief strobe freezes the spray.
+        const double haze=std::exp(-std::pow((v-surface)/.24,2.0))
+                         *(.45+.55*n0);
+        add(c,.095,.047,.018,haze*.22);
+        const double strobe=std::exp(-std::pow((progress-.39)/.018,2.0));
+        add(c,.68,.49,.25,crownRim*strobe*.95);
+
+
+        double spray=0.0;
+        const int gx=int(u*33), gy=int(v*27);
         for(int oy=-1;oy<=1;++oy) for(int ox=-1;ox<=1;++ox) {
             const int ix=gx+ox, iy=gy+oy;
-            const double rx=(ix+hash(ix,iy,frame,201))/43.0;
-            const double ry=(iy+hash(ix,iy,frame,202))/29.0;
-            const double active=hash(ix,iy,frame/3,203);
-            const double radius=.0012+.0014*hash(ix,iy,frame,204);
-            const double d=std::sqrt((u-rx)*(u-rx)+(v-ry)*(v-ry));
-            droplet=std::max(droplet,(active>.18&&std::abs(ry-surface)<.20)
-                ? (1.0-smooth(radius*.55,radius*1.3,d))*sprayZone : 0.0);
+            const double rx=(ix+hash(ix,iy,frame,301))/33.0;
+            const double ry=(iy+hash(ix,iy,frame,302))/27.0;
+            const double active=hash(ix,iy,frame/2,303);
+            const double side=rx-headX;
+            const double arcY=surface-.018-
+                .17*std::max(0.0,1.0-std::abs(side)/.24);
+            const double spread=std::abs(side);
+            const double length=.009+.018*hash(ix,iy,frame,304);
+            const double radius=.0010+.0007*hash(ix,iy,frame,305);
+            const double endX=rx+std::copysign(length*.40,side==0.0?1.0:side);
+            const double endY=ry-length;
+            const double streak=capsule(u,v,rx,ry,endX,endY,radius);
+            const double inArc=(spread<.25&&ry<surface+.025&&
+                                ry>arcY-.08);
+            const double nearHead=1.0-smooth(.10,.25,spread);
+            spray=std::max(spray,(active>.48&&inArc)
+                ?streak*nearHead:0.0);
         }
-        const bool flash=(progress>=.36&&progress<=.42);
-        add(c,.32,.42,.37,sprayZone*(flash?.35:.12));
-        add(c,.92,.94,.84,droplet*(flash?.94:.48));
-        const double ceiling=smooth(.24,.02,std::abs(u-.5))
-                            *(1.0-smooth(.12,.42,v));
-        add(c,.055,.075,.063,ceiling*.65);
-        add(c,.64,.39,.17,ceiling*smooth(.15,.78,progress)*.16);
+        add(c,.78,.57,.31,spray*strobe*1.05);
+        add(c,.39,.25,.11,waterRing*.12);
+        add(c,.055,.075,.063,crest*.10);
     } else {
         const double reveal=smooth(.12,.48,progress);
         const double hold=smooth(.43,.64,progress);
@@ -272,6 +343,8 @@ RGB render(int shot, int frame, int total, int width, int height, int px, int py
     }
 
 
+
+
     // Subtle overall vignette, without crushing the exposure floor.
     const double vignette=1.0-.13*clamp01(
         ((u-.5)*(u-.5)*1.2+(v-.5)*(v-.5)*.8));
@@ -280,6 +353,8 @@ RGB render(int shot, int frame, int total, int width, int height, int px, int py
     c.r=clamp01(c.r+dither); c.g=clamp01(c.g+dither); c.b=clamp01(c.b+dither);
     return c;
 }
+
+
 
 
 bool parseInt(const char* s,int& out) {
@@ -293,11 +368,15 @@ bool parseInt(const char* s,int& out) {
 } // namespace
 
 
+
+
 int main(int argc,char** argv) {
     if(argc!=7) {
         std::fprintf(stderr,"Usage: render S01-S06 width height total_frames first_frame frame_count\n");
         return 2;
     }
+
+
 
 
     int shot=-1;
@@ -314,6 +393,8 @@ int main(int argc,char** argv) {
     }
 
 
+
+
     int width,height,total,first,count;
     if(!parseInt(argv[2],width)||!parseInt(argv[3],height)||
        !parseInt(argv[4],total)||!parseInt(argv[5],first)||
@@ -322,6 +403,8 @@ int main(int argc,char** argv) {
         std::fprintf(stderr,"Invalid dimensions or frame range\n");
         return 2;
     }
+
+
 
 
     std::vector<unsigned char> pixels(std::size_t(width)*height*3);
