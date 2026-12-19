@@ -18,7 +18,8 @@ struct Image {
 
 
     Image(int width, int height)
-        : w(width), h(height), p(static_cast<std::size_t>(width) * height * 3) {}
+        : w(width), h(height),
+          p(static_cast<std::size_t>(width) * height * 3) {}
 
 
     void pixel(int x, int y, double r, double g, double b) {
@@ -87,8 +88,6 @@ struct Image {
                 double r = 0.012 + haze * 0.45;
                 double g = 0.034 + haze * 0.95;
                 double b = 0.040 + haze * 1.05;
-
-
                 const double waterline =
                     (shot == 9 || shot == 10) ? 0.80 : 0.66;
                 if (yn > waterline) {
@@ -242,68 +241,59 @@ struct Image {
             break;
         }
         case 10: {
-            const double push = t * W * 0.018;
-            beam(W * 0.73 - push, H * 0.04, H * 0.86, W * 0.24,
-                 0.22, 0.22, 0.53, 0.52, t);
-
-
-            rect(0, H * 0.70, W, H, 0.010, 0.025, 0.026);
-            line(W * 0.33 - push, H * 0.19,
-                 W * 0.42 - push, H * 0.48,
-                 W * 0.27, 0.008, 0.016, 0.018);
-            line(W * 0.42 - push, H * 0.48,
-                 W * 0.71 - push, H * 0.62,
-                 W * 0.24, 0.008, 0.016, 0.018);
-            line(W * 0.49 - push, H * 0.51,
-                 W * 0.48 - push, H * 0.78,
-                 W * 0.20, 0.008, 0.016, 0.018);
-
-
-            line(W * 0.33 - push, H * 0.19,
-                 W * 0.42 - push, H * 0.48,
-                 3.5, 0.40, 0.75, 0.68);
-            line(W * 0.42 - push, H * 0.48,
-                 W * 0.71 - push, H * 0.62,
-                 4.0, 0.48, 0.82, 0.73);
-
-
-            for (int i = 0; i < 5; ++i) {
-                const double x = W * (0.47 + i * 0.045) - push;
-                const double startY = H * (0.52 + i * 0.018);
-                const double endY = std::min(H * 0.84, startY + H * 0.13);
-                line(x, startY, x + 2.0, endY,
-                     1.4, 0.20, 0.48, 0.46);
+            // Wide flooded atrium: steady sodium lamp cones and water rings.
+            rect(0, H * 0.80, W, H, 0.010, 0.025, 0.026);
+            for (int i = 0; i < 3; ++i) {
+                const double x = W * (0.23 + i * 0.27);
+                beam(x, H * 0.04, H * 0.80, W * 0.18, 0.38,
+                     0.72, 0.43, 0.16, 0.0);
+                ellipse(x, H * 0.08, 8, 5, 0.72, 0.40, 0.14);
             }
-            const double dropX = W * 0.62 - push;
-            const double dropY = H * (0.64 + 0.26 * t);
-            line(dropX, H * 0.63, dropX, dropY,
-                 1.3, 0.31, 0.60, 0.57);
-            ellipse(dropX, dropY, 2.5, 4.5, 0.45, 0.78, 0.72);
+
+
+            const double cx = W * 1.03;
+            const double cy = H * 0.79;
+            for (int ring = 0; ring < 3; ++ring) {
+                const double radius = 0.10 + 0.22 * t + ring * 0.105;
+                const double rx = W * radius;
+                const double ry = H * radius * 0.24;
+                double px = cx + rx;
+                double py = cy;
+                for (int segment = 1; segment <= 180; ++segment) {
+                    const double angle = 2.0 * PI * segment / 180.0;
+                    const double nx = cx + rx * std::cos(angle);
+                    const double ny = cy + ry * std::sin(angle);
+                    line(px, py, nx, ny, 2.0, 0.34, 0.39, 0.31);
+                    px = nx;
+                    py = ny;
+                }
+            }
+
+
+            // Broken, wavering lamp reflections across the ripples.
+            for (int i = 0; i < 18; ++i) {
+                const double x = W * (0.08 + 0.052 * i);
+                const double y = H * (0.83 + 0.008 * (i % 4));
+                line(x, y, x + W * 0.025, y,
+                     1.3, 0.28, 0.19, 0.08);
+            }
             break;
         }
         case 11: {
-            // Hold nearly still until about 40% of the shot. Then the shoulders
-            // rise sharply over roughly 15 frames and remain locked in place.
-            constexpr double onset = 38.0 / 96.0;
-            constexpr double movementDuration = 15.0 / 96.0;
+            // Stillness for the first 40%, a tight shoulder lift, then hold.
+            constexpr double onset = 0.40;
+            constexpr double movementDuration = 0.08;
             const double u = std::clamp((t - onset) / movementDuration, 0.0, 1.0);
             const double shoulderSnap = u * u * (3.0 - 2.0 * u);
-            const double slowChestRise = 0.002 * std::min(t / onset, 1.0);
-            const double rise = slowChestRise + 0.018 * shoulderSnap;
-
-
+            const double rise = 0.020 * shoulderSnap;
             beam(W * 0.52, H * 0.02, H * 0.82, W * 0.27,
                  0.29, 0.05, 0.42, 0.44, t);
             beam(W * 0.30, H * 0.18, H * 0.79, W * 0.24,
                  0.38, 0.52, 0.035, 0.045, t);
-
-
             const double cx = W * 0.51;
             const double shoulderY = H * (0.69 - rise);
-            const double neckTop = H * (0.36 - slowChestRise * 0.45);
-            const double neckBottom = H * (0.63 - slowChestRise);
-
-
+            const double neckTop = H * 0.36;
+            const double neckBottom = H * 0.63;
             rect(cx - W * 0.055, neckTop, cx + W * 0.055, neckBottom,
                  0.010, 0.018, 0.020);
             ellipse(cx, neckTop + H * 0.015, W * 0.13, H * 0.045,
@@ -314,16 +304,13 @@ struct Image {
                  W * 0.13, 0.010, 0.018, 0.020);
             line(cx - W * 0.25, shoulderY, cx + W * 0.25, shoulderY,
                  H * 0.12, 0.010, 0.018, 0.020);
-
-
             ellipse(cx, neckTop + H * 0.035, W * 0.115, H * 0.13,
                     0.008, 0.013, 0.015);
             for (int i = 0; i < 7; ++i) {
                 const double hx = cx - W * 0.085 + i * W * 0.028;
                 const double hy = neckTop + H * (0.10 + 0.025 * (i % 3));
                 line(hx, hy, hx + std::sin(i * 2.3) * W * 0.008,
-                     neckBottom + H * 0.055,
-                     2.0, 0.018, 0.025, 0.026);
+                     neckBottom + H * 0.055, 2.0, 0.018, 0.025, 0.026);
             }
             line(cx - W * 0.11, neckTop + H * 0.01,
                  cx - W * 0.22, shoulderY + H * 0.015,
@@ -333,7 +320,7 @@ struct Image {
                  3.0, 0.40, 0.045, 0.055);
 
 
-            // Water motion continues independently while her posture holds.
+            // Water continues moving independently of the held posture.
             for (int i = 0; i < 5; ++i) {
                 const double spread = W * (0.09 + i * 0.055);
                 const double y = H * (0.70 + i * 0.018)
@@ -411,7 +398,9 @@ struct Image {
         }
     }
 };
-}
+
+
+} // namespace
 
 
 int main(int argc, char** argv) {
