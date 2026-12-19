@@ -29,17 +29,21 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download the artifact from the source run
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          gh run download "${{ inputs.run_id }}" -n "${{ inputs.artifact }}" -D out -R "${{ github.repository }}"
+          gh run download "${{ inputs.run_id }}" -n "${{ inputs.artifact }}" -D out
           find out -type f -name '*.mp4' -exec ls -l {} +
 
       - name: Publish to the reels release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
           f=$(find out -type f -name '*.mp4' | head -1)
