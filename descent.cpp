@@ -24,24 +24,18 @@ struct Renderer {
     void pixel(int x, int y, double r, double g, double b) {
         if (x < 0 || y < 0 || x >= w || y >= h) return;
         const std::size_t k = (static_cast<std::size_t>(y) * w + x) * 3;
-        rgb[k] = static_cast<unsigned char>(
-            std::clamp(r, 0.0, 1.0) * 255.0);
-        rgb[k + 1] = static_cast<unsigned char>(
-            std::clamp(g, 0.0, 1.0) * 255.0);
-        rgb[k + 2] = static_cast<unsigned char>(
-            std::clamp(b, 0.0, 1.0) * 255.0);
+        rgb[k] = static_cast<unsigned char>(std::clamp(r, 0.0, 1.0) * 255.0);
+        rgb[k + 1] = static_cast<unsigned char>(std::clamp(g, 0.0, 1.0) * 255.0);
+        rgb[k + 2] = static_cast<unsigned char>(std::clamp(b, 0.0, 1.0) * 255.0);
     }
 
 
     void addPixel(int x, int y, double r, double g, double b, double a) {
         if (x < 0 || y < 0 || x >= w || y >= h) return;
         const std::size_t k = (static_cast<std::size_t>(y) * w + x) * 3;
-        rgb[k] = static_cast<unsigned char>(
-            std::min(255.0, rgb[k] + r * a * 255.0));
-        rgb[k + 1] = static_cast<unsigned char>(
-            std::min(255.0, rgb[k + 1] + g * a * 255.0));
-        rgb[k + 2] = static_cast<unsigned char>(
-            std::min(255.0, rgb[k + 2] + b * a * 255.0));
+        rgb[k] = static_cast<unsigned char>(std::min(255.0, rgb[k] + r * a * 255.0));
+        rgb[k + 1] = static_cast<unsigned char>(std::min(255.0, rgb[k + 1] + g * a * 255.0));
+        rgb[k + 2] = static_cast<unsigned char>(std::min(255.0, rgb[k + 2] + b * a * 255.0));
     }
 
 
@@ -143,15 +137,12 @@ struct Renderer {
         }
 
 
-        // Sparse fog bands and silt; kept subtle so silhouettes remain legible.
         for (int i = 0; i < 7; ++i) {
             const double y = h * (0.18 + 0.085 * i)
                            + std::sin(t * 2.0 + i) * h * 0.012;
             line(0, y, w, y + std::sin(t + i) * h * 0.015,
                  std::max(2.0, h * 0.012), 0.035, 0.075, 0.070);
         }
-
-
         (void)shot;
     }
 
@@ -161,8 +152,7 @@ struct Renderer {
             const double phase = std::fmod(t * 0.20 + i * 0.19, 1.0);
             const double rx = w * (0.025 + phase * 0.28);
             const double ry = h * (0.008 + phase * 0.055);
-            double px = cx + rx;
-            double py = cy;
+            double px = cx + rx, py = cy;
             for (int s = 1; s <= 72; ++s) {
                 const double a = 2.0 * PI * s / 72.0;
                 const double nx = cx + rx * std::cos(a);
@@ -184,7 +174,6 @@ struct Renderer {
 
         switch (shot) {
         case 16: {
-            // Overhead stairwell, with six visibly tiered falling-water steps.
             rect(W * 0.13, H * 0.08, W * 0.87, H * 0.73,
                  0.028, 0.052, 0.050);
             for (int i = 0; i < 7; ++i) {
@@ -209,40 +198,58 @@ struct Renderer {
             break;
         }
         case 17: {
-            // Two separate boot silhouettes, cropped above the ankles.
-            rect(0, H * 0.56, W, H, 0.025, 0.060, 0.055);
-            for (int i = 0; i < 7; ++i) {
-                const double y = H * (0.67 + i * 0.045);
-                line(W * 0.08, y, W * 0.92, y + H * 0.045,
-                     H * 0.018, 0.10, 0.13, 0.11);
+            // Close, low submerged tread: silt curls up and the surface
+            // breaks over the step edge. No figure or footwear is depicted.
+            rect(0, H * 0.20, W, H * 0.73, 0.027, 0.055, 0.052);
+            line(0, H * 0.61, W, H * 0.61, H * 0.10,
+                 0.075, 0.105, 0.095);
+            line(0, H * 0.66, W, H * 0.66, 3.0,
+                 0.15, 0.20, 0.17);
+            rect(0, H * 0.72, W, H, 0.018, 0.050, 0.047);
+
+
+            // Step edge and submerged tread plane.
+            line(W * 0.08, H * 0.69, W * 0.92, H * 0.69,
+                 H * 0.025, 0.11, 0.15, 0.13);
+            line(W * 0.08, H * 0.71, W * 0.92, H * 0.71,
+                 2.0, 0.22, 0.29, 0.23);
+            for (int i = 0; i < 8; ++i) {
+                const double x = W * (0.08 + i * 0.12);
+                line(x, H * 0.74, x + W * 0.10, H * 0.79,
+                     1.5, 0.07, 0.14, 0.13);
             }
-            const double sway = std::sin(t * 2.0 * PI) * W * 0.025;
-            // Boot shafts, soles and toes are distinct and remain below ankle.
-            rect(W * 0.29 + sway, H * 0.26, W * 0.40 + sway, H * 0.57,
-                 0.012, 0.022, 0.022);
-            rect(W * 0.24 + sway, H * 0.50, W * 0.43 + sway, H * 0.61,
-                 0.010, 0.018, 0.018);
-            rect(W * 0.57 - sway, H * 0.30, W * 0.68 - sway, H * 0.58,
-                 0.013, 0.023, 0.022);
-            rect(W * 0.55 - sway, H * 0.51, W * 0.75 - sway, H * 0.62,
-                 0.010, 0.018, 0.018);
-            line(W * 0.24 + sway, H * 0.61, W * 0.43 + sway, H * 0.61,
-                 4, 0.13, 0.17, 0.14);
-            line(W * 0.55 - sway, H * 0.62, W * 0.75 - sway, H * 0.62,
-                 4, 0.13, 0.17, 0.14);
-            for (int i = 0; i < 14; ++i) {
-                const double x = W * (0.12 + 0.055 * i)
-                               + std::sin(t * 4.0 + i) * W * 0.012;
-                const double y = H * (0.73 + 0.06 * std::sin(t * 3.0 + i));
-                ellipse(x, y, W * 0.018, H * 0.009,
-                        0.07, 0.15, 0.13);
+
+
+            // Rising curls of silt drift away from the tread.
+            for (int i = 0; i < 12; ++i) {
+                const double x = W * (0.16 + i * 0.057)
+                               + std::sin(t * 3.0 + i * 1.7) * W * 0.018;
+                const double drift = std::sin(t * 4.0 + i * 1.3);
+                const double y0 = H * (0.70 + 0.025 * (i % 3));
+                const double y1 = y0 - H * (0.08 + 0.055 *
+                                          (0.5 + 0.5 * std::sin(t * 2.0 + i)));
+                line(x, y0, x + drift * W * 0.035, y1,
+                     1.5, 0.12, 0.19, 0.16);
+                ellipse(x + drift * W * 0.035, y1, 2.0, 2.0,
+                        0.16, 0.22, 0.18);
             }
-            beam(W * 0.81, H * 0.02, H * 0.55, W * 0.18,
-                 0.25 * flicker, 0.70, 0.43, 0.17, 0.0);
+
+
+            // Surface sheet crests over the tread edge.
+            for (int i = 0; i < 9; ++i) {
+                const double x = W * (0.06 + i * 0.11);
+                const double y = H * 0.62 + std::sin(t * 5.0 + i) * H * 0.012;
+                line(x, y, x + W * 0.075, y + H * 0.035,
+                     2.0, 0.20, 0.32, 0.28);
+                line(x + W * 0.075, y + H * 0.035,
+                     x + W * 0.12, H * 0.68,
+                     1.5, 0.13, 0.23, 0.20);
+            }
+            beam(W * 0.76, H * 0.02, H * 0.65, W * 0.21,
+                 0.22 * flicker, 0.68, 0.43, 0.17, 0.0);
             break;
         }
         case 18: {
-            // Ladder shaft and side-on distant silhouette.
             rect(W * 0.28, 0, W * 0.72, H, 0.024, 0.044, 0.043);
             line(W * 0.39, H * 0.04, W * 0.39, H * 0.91,
                  6, 0.10, 0.15, 0.14);
@@ -275,7 +282,6 @@ struct Renderer {
             break;
         }
         case 19: {
-            // Distant climbing silhouette; the torch is implied by its beam.
             rect(W * 0.18, 0, W * 0.82, H, 0.023, 0.043, 0.042);
             for (int i = 0; i < 10; ++i)
                 line(W * 0.26, H * (0.08 + i * 0.09),
@@ -301,7 +307,8 @@ struct Renderer {
             break;
         }
         case 20: {
-            // Corridor vanishing point, half-dead neon and wall reflections.
+            // The corridor dolly continues; a travelling pressure wave
+            // ripples the water and briefly disrupts one neon strip.
             line(W * 0.05, H * 0.18, W * 0.43, H * 0.45,
                  5, 0.12, 0.17, 0.16);
             line(W * 0.95, H * 0.18, W * 0.57, H * 0.45,
@@ -311,13 +318,21 @@ struct Renderer {
             line(W * 0.95, H * 0.18, W * 0.95, H * 0.76,
                  5, 0.10, 0.14, 0.13);
             rect(0, H * 0.66, W, H, 0.018, 0.047, 0.044);
+
+
+            const double dolly = t * W * 0.025;
             for (int i = 0; i < 8; ++i) {
                 const double q = i / 7.0;
                 const double y = H * (0.25 + q * 0.55);
-                const double left = W * (0.20 - q * 0.19);
-                const double right = W * (0.80 + q * 0.19);
+                const double left = W * (0.20 - q * 0.19) - dolly * q;
+                const double right = W * (0.80 + q * 0.19) + dolly * q;
+                const double wave = std::abs(t - 0.52);
+                const bool stutter = wave < 0.12 && i == 4;
+                const double neon = stutter
+                    ? (std::fmod(t * 26.0, 1.0) < 0.48 ? 0.045 : 0.0)
+                    : 0.16;
                 line(left, y, left + W * 0.12, y + H * 0.01,
-                     2.0, 0.16, 0.35, 0.30);
+                     2.0, neon, 0.35, 0.30);
                 line(right - W * 0.12, y, right, y + H * 0.01,
                      2.0, 0.16, 0.35, 0.30);
             }
@@ -327,12 +342,20 @@ struct Renderer {
                      H * (0.88 + 0.02 * (i % 2)),
                      2.0, 0.09, 0.23, 0.20);
             }
-            beam(W * 0.52, H * 0.04, H * 0.74, W * 0.28,
+
+
+            const double waveX = W * (-0.15 + 1.30 * t);
+            for (int i = 0; i < 4; ++i) {
+                const double y = H * (0.74 + i * 0.047);
+                const double radius = W * (0.12 + i * 0.035);
+                line(waveX - radius, y, waveX + radius, y + H * 0.012,
+                     2.2, 0.18, 0.35, 0.30);
+            }
+            beam(W * 0.52 - dolly * 0.2, H * 0.04, H * 0.74, W * 0.28,
                  0.18 * flicker, 0.68, 0.43, 0.18, 0.0);
             break;
         }
         case 21: {
-            // Paper boat and a distinct spreading ink bloom.
             rect(0, H * 0.58, W, H, 0.022, 0.057, 0.053);
             const double bx = W * (0.48 + 0.20 * t);
             const double by = H * (0.54 + 0.035 * std::sin(t * 2.0 * PI));
@@ -361,62 +384,65 @@ struct Renderer {
             break;
         }
         case 22: {
-            // Five separated digits: four fingers and a lower, wider thumb.
+            // The boat rises by itself. No hand or body part is shown.
             rect(0, H * 0.62, W, H, 0.018, 0.050, 0.047);
-            const double lift = std::clamp(t * 1.8, 0.0, 1.0) * H * 0.12;
-            const double palmX = W * 0.50;
-            const double palmY = H * 0.57 - lift;
-            // Rounded-box palm, approximately 0.22W by 0.16H.
-            rect(palmX - W * 0.11, palmY - H * 0.08,
-                 palmX + W * 0.11, palmY + H * 0.08,
-                 0.16, 0.105, 0.075);
-            ellipse(palmX - W * 0.11, palmY, W * 0.025, H * 0.08,
-                    0.16, 0.105, 0.075);
-            ellipse(palmX + W * 0.11, palmY, W * 0.025, H * 0.08,
-                    0.16, 0.105, 0.075);
-            // Four fingers, width 0.035W, with gaps greater than 0.01W.
-            for (int i = 0; i < 4; ++i) {
-                const double x = palmX - W * 0.078 + i * W * 0.052;
-                capsule(x, palmY - H * 0.06, x, palmY - H * 0.24,
-                        W * 0.035, 0.17, 0.115, 0.083);
-                ellipse(x, palmY - H * 0.24, W * 0.0175, H * 0.018,
-                        0.17, 0.115, 0.083);
-            }
-            // Thumb is set lower and extends diagonally from the palm.
-            capsule(palmX - W * 0.082, palmY + H * 0.018,
-                    palmX - W * 0.19, palmY + H * 0.095,
-                    W * 0.055, 0.17, 0.115, 0.083);
-
-
+            const double lift = std::clamp(t * 1.55, 0.0, 1.0);
             const double boatX = W * 0.50;
-            const double boatY = H * 0.80 - lift * 0.25;
-            line(boatX - W * 0.12, boatY, boatX, boatY - H * 0.08,
+            const double boatY = H * (0.76 - 0.70 * lift);
+            const double boatHalf = W * 0.12;
+
+
+            // Folded-paper boat silhouette, climbing upward and out of frame.
+            line(boatX - boatHalf, boatY, boatX, boatY - H * 0.075,
                  2, 0.56, 0.51, 0.37);
-            line(boatX, boatY - H * 0.08, boatX + W * 0.12, boatY,
+            line(boatX, boatY - H * 0.075, boatX + boatHalf, boatY,
                  2, 0.56, 0.51, 0.37);
-            line(boatX - W * 0.12, boatY, boatX + W * 0.12, boatY,
+            line(boatX - boatHalf, boatY, boatX + boatHalf, boatY,
                  2, 0.62, 0.57, 0.41);
-            if (t > 0.30) {
-                ellipse(boatX, boatY + H * 0.04, W * 0.15, H * 0.035,
-                        0.075, 0.10, 0.085);
+            line(boatX - W * 0.085, boatY - H * 0.012,
+                 boatX + W * 0.085, boatY - H * 0.012,
+                 2, 0.62, 0.57, 0.42);
+
+
+            // Water sheets from the underside as it rises.
+            if (lift > 0.10 && lift < 0.92) {
+                for (int i = 0; i < 7; ++i) {
+                    const double x = boatX - W * 0.085 + i * W * 0.028;
+                    const double length = H * (0.025 + 0.06 *
+                        (0.5 + 0.5 * std::sin(i * 3.1 + t * 7.0)));
+                    line(x, boatY + H * 0.012, x + std::sin(i + t * 5.0) * 2,
+                         boatY + H * 0.012 + length,
+                         1.4, 0.19, 0.32, 0.28);
+                }
             }
+
+
+            // A chain of falling drops returns to the point of lift.
+            for (int i = 0; i < 8; ++i) {
+                const double phase = std::fmod(t * 1.6 + i * 0.13, 1.0);
+                const double x = boatX + std::sin(i * 2.3) * W * 0.075;
+                const double y = boatY + H * 0.025 + phase * H * 0.42;
+                if (y < H * 0.91) {
+                    ellipse(x, y, 1.8, 3.0, 0.28, 0.43, 0.38);
+                    line(x, y - H * 0.025, x, y - H * 0.005,
+                         1.0, 0.17, 0.29, 0.26);
+                }
+            }
+            waterRipples(W * 0.50, H * 0.82, t, 4);
             break;
         }
         case 23: {
-            // Ceiling speaker grille with vertical sheeting water.
             rect(W * 0.20, H * 0.14, W * 0.80, H * 0.68,
                  0.055, 0.075, 0.068);
             rect(W * 0.25, H * 0.19, W * 0.75, H * 0.63,
                  0.016, 0.028, 0.027);
             for (int i = 0; i < 9; ++i) {
                 const double x = W * (0.31 + 0.045 * i);
-                line(x, H * 0.25, x, H * 0.56,
-                     2, 0.14, 0.17, 0.15);
+                line(x, H * 0.25, x, H * 0.56, 2, 0.14, 0.17, 0.15);
             }
             for (int i = 0; i < 8; ++i) {
                 const double y = H * (0.29 + 0.035 * i);
-                line(W * 0.30, y, W * 0.70, y,
-                     1.5, 0.12, 0.16, 0.14);
+                line(W * 0.30, y, W * 0.70, y, 1.5, 0.12, 0.16, 0.14);
             }
             for (int i = 0; i < 13; ++i) {
                 const double x = W * (0.27 + 0.039 * i);
@@ -429,7 +455,6 @@ struct Renderer {
             break;
         }
         case 24: {
-            // Rear-view running silhouette, spray and forward torch beam.
             rect(0, H * 0.64, W, H, 0.017, 0.046, 0.043);
             const double bob = std::sin(t * 2.0 * PI * 5.0) * H * 0.018;
             const double cx = W * 0.50;
@@ -460,11 +485,9 @@ struct Renderer {
             break;
         }
         case 25: {
-            // Bulkhead, clearly open lower gap, and directional water flow.
             rect(0, H * 0.18, W, H * 0.65, 0.034, 0.062, 0.058);
             rect(0, H * 0.18, W * 0.12, H * 0.72, 0.025, 0.045, 0.043);
             rect(W * 0.88, H * 0.18, W, H * 0.72, 0.025, 0.045, 0.043);
-            // Suspended bulkhead leaves a visible open passage underneath.
             rect(W * 0.12, H * 0.48, W * 0.88, H * 0.68,
                  0.070, 0.091, 0.078);
             line(W * 0.12, H * 0.68, W * 0.88, H * 0.68,
@@ -484,7 +507,6 @@ struct Renderer {
             break;
         }
         case 26: {
-            // Underwater tunnel silhouette in murk, bubbles and silt.
             rect(0, 0, W, H, 0.012, 0.040, 0.041);
             const double cx = W * (0.47 + 0.12 * t);
             ellipse(cx, H * 0.43, W * 0.035, H * 0.055,
@@ -517,7 +539,6 @@ struct Renderer {
             break;
         }
         case 27: {
-            // Rear view from slightly above as head and shoulders surface.
             rect(0, H * 0.58, W, H, 0.015, 0.043, 0.042);
             const double rise = H * (0.14 + 0.10 * t);
             const double cx = W * 0.50;
@@ -528,7 +549,6 @@ struct Renderer {
             line(cx - W * 0.15, H * 0.70 - rise,
                  cx + W * 0.15, H * 0.70 - rise,
                  H * 0.16, 0.010, 0.020, 0.020);
-            // Restrained rim light outlines the back of the head and shoulders.
             line(cx - W * 0.072, H * 0.66 - rise,
                  cx - W * 0.052, H * 0.58 - rise,
                  3, 0.24, 0.39, 0.31);
@@ -571,8 +591,7 @@ bool parseInt(const char* text, int& value) {
 
 int main(int argc, char** argv) {
     if (argc != 7) {
-        std::fprintf(stderr,
-                     "usage: render SHOT WIDTH HEIGHT TOTAL FIRST COUNT\n");
+        std::fprintf(stderr, "usage: render SHOT WIDTH HEIGHT TOTAL FIRST COUNT\n");
         return 2;
     }
 
