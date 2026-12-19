@@ -442,6 +442,22 @@ jobs:
 
           compression-level: 0
 
+      # Publish the finished film to the `reels` release so it can be fetched
+      # without an API token. Release assets on a public repo are plain URLs.
+      - name: Publish to release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: reels
+        run: |
+          if [ ! -s "$OUT_FILE" ]; then
+            echo "no film to publish"
+            exit 0
+          fi
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "reels" --notes "reel renders"
+          gh release upload "$TAG" "$OUT_FILE" --clobber
+          echo "published $OUT_FILE to release $TAG"
+
       - name: Write run summary
         if: always()
         env:
