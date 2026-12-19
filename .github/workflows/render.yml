@@ -204,20 +204,19 @@ jobs:
 
           END=$(date +%s.%N)
 
-          MP4="study/transfer.mp4"
-          if [ ! -s "$MP4" ]; then
-            LAST=$(tail -n 1 "$LOG")
-            LAST=${LAST%$'\r'}
-            case "$LAST" in
-              /*) CAND="$LAST" ;;
-              *)  CAND="study/$LAST" ;;
-            esac
-            if [ -n "$LAST" ] && [ -s "$CAND" ]; then
-              MP4="$CAND"
-            else
-              fail "run.sh finished but study/transfer.mp4 is missing or empty, and the path on its last output line is not a non-empty file either. No MP4 was produced."
-
+          MP4=""
+          LAST=$(tail -n 1 "$LOG" | tr -d '\r')
+          read -r LAST_PATH LAST_FRAMES LAST_WORD LAST_SHA <<< "$LAST"
+          if [ -n "$LAST_PATH" ] && [ -s "$LAST_PATH" ]; then
+            MP4="$LAST_PATH"
+            echo "Renderer reported: $LAST_PATH (${LAST_FRAMES:-unknown} frames, sha256 ${LAST_SHA:-unknown})"
+            if [ -n "$LAST_FRAMES" ] && [ "$LAST_FRAMES" != "$FRAMES" ]; then
+              fail "the renderer reported $LAST_FRAMES frames but this study is $FRAMES frames. Check the printed line above."
             fi
+          elif [ -s "study/transfer.mp4" ]; then
+            MP4="study/transfer.mp4"
+          else
+            fail "run.sh finished but its last output line does not name a non-empty MP4, and study/transfer.mp4 is missing or empty. No MP4 was produced."
           fi
 
           PROBE=$(ffprobe -v error -count_frames -select_streams v:0 \
@@ -234,7 +233,7 @@ jobs:
           read -r WALL PERFRAME < <(LC_ALL=C awk -v s="$START" -v e="$END" -v f="$FRAMES" \
             'BEGIN { w = e - s; printf "%.2f %.3f\n", w, w / f }')
 
-          LINE="TIMING mode=study recipe=$RECIPE frames=$FRAMES seconds=$WALL per_frame=$PERFRAME"
+          LINE="TIMING mode=study recipe=$RECIPE frames=$FRAMES seconds=$WALL per_frame=$PERFRAME sha=${LAST_SHA:-none}"
           echo "$LINE"
           printf '%s\n\n' "$LINE" >> "$GITHUB_STEP_SUMMARY"
           {
