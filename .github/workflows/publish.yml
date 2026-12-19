@@ -1,0 +1,49 @@
+name: publish
+
+run-name: publish ${{ inputs.artifact }}
+
+# Pull a finished film out of an existing run's artifact and attach it to the
+# `reels` release, where a public repo serves it as a plain download URL.
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "Source run id"
+        required: true
+        type: string
+      artifact:
+        description: "Artifact name from that run"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download the artifact from the source run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "${{ inputs.run_id }}" -n "${{ inputs.artifact }}" -D out -R "${{ github.repository }}"
+          find out -type f -name '*.mp4' -exec ls -l {} +
+
+      - name: Publish to the reels release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          f=$(find out -type f -name '*.mp4' | head -1)
+          [ -n "$f" ] || { echo "no mp4 in the artifact"; exit 1; }
+          gh release view reels >/dev/null 2>&1 || gh release create reels --title "reels" --notes "reel renders"
+          gh release upload reels "$f" --clobber
+          echo "published $f"
