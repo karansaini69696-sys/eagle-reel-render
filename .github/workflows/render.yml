@@ -343,7 +343,7 @@ jobs:
             || fail "the cut list was rejected; the shot index and field name are printed above. The cut itself is deliberately not logged."
 
           # Convert the editorial cut (scenes) into the printer's cut (shots, size).
-          python3 - "$CUT_PATH" "$PWD/cut-film.json" "$PW" <<'PY' || fail "could not convert the cut list for the printer."
+          python3 - "$CUT_PATH" "$PWD/cut-film.json" "$WIDTH" <<'PY' || fail "could not convert the cut list for the printer."
           import json, sys
           src, dst, width = sys.argv[1], sys.argv[2], int(sys.argv[3])
           cut = json.load(open(src, encoding="utf-8"))
