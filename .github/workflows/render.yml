@@ -396,7 +396,7 @@ jobs:
             fail "the film printer exited with code $RC. Its output is withheld because it can contain shot-list text. To see the cause, run the same cut locally against upstream commit $UPSTREAM_COMMIT."
           fi
 
-          mapfile -d '' -t FOUND < <(find . -type f -name '*.mp4' -newer "$MARK" -size +0c -print0)
+          mapfile -d '' -t FOUND < <(find . -maxdepth 1 -type f -name '*.mp4' -newer "$MARK" -size +0c -print0)
           [ "${#FOUND[@]}" -eq 1 ] \
             || fail "the printer exited 0 but ${#FOUND[@]} new non-empty MP4 files were found; expected exactly 1. The output discovery in this step is unproven and needs adjusting."
           MP4="${FOUND[0]}"
